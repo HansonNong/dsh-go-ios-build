@@ -1,5 +1,5 @@
 diff --git a/app/lib/ui/shell/drawer_drag.dart b/app/lib/ui/shell/drawer_drag.dart
-index d3477d6..614a2ac 100644
+index d3477d6..b95627b 100644
 --- a/app/lib/ui/shell/drawer_drag.dart
 +++ b/app/lib/ui/shell/drawer_drag.dart
 @@ -23,9 +23,10 @@ import 'package:flutter/widgets.dart';
@@ -16,8 +16,30 @@ index d3477d6..614a2ac 100644
  /// - 抽屉已开、或本次手势已被 accept:左右两个方向都由它持有,其他识别器
  ///   拿不到这根手指。于是同一根手指反向左滑时,进度连续从 1 降到 0。
  /// - 竖向为主的位移一律 reject,交给聊天列表或抽屉内部的会话列表滚动。
-@@ -62,10 +63,9 @@ class DrawerDragRecognizer extends OneSequenceGestureRecognizer {
+@@ -43,6 +44,8 @@ class DrawerDragRecognizer extends OneSequenceGestureRecognizer {
+     required this.onStart,
+     required this.onDelta,
+     required this.onEnd,
++    required this.screenWidth,
++    this.edgeWidth = 28,
+     super.debugOwner,
+   });
  
+@@ -60,12 +63,22 @@ class DrawerDragRecognizer extends OneSequenceGestureRecognizer {
+   /// 手势结束:带横向速度(像素/秒,向右为正),用来决定落到全开还是全关。
+   final ValueChanged<double> onEnd;
+ 
++  /// 屏幕宽度(逻辑像素),用来判断手指是否从对应的屏幕边缘起手。
++  final double screenWidth;
++
++  /// 只允许从屏幕边缘多少像素内起手拉开抽屉/面板。
++  ///
++  /// iOS 上内层横向 Scrollable 与抽屉识别器同帧 accept 时,竞技场偶尔把胜利
++  /// 判给抽屉,把表格的横滑抢走。阈值只能降低概率,不能根除;把起手位置限制在
++  /// 屏幕边缘则从根上避免与内容横滑竞争:表格/代码块在屏幕中间,永远不会把
++  /// 抽屉拉出来。
++  final double edgeWidth;
++
    /// 判定横向意图前要累计的位移。
    ///
 -  /// 固定 8 个逻辑像素:不能换成 `kPanSlop`(36px)这类更大的阈值再等。内部
@@ -30,7 +52,7 @@ index d3477d6..614a2ac 100644
    ///
    /// 回归要按真机节奏分小步移动:一个 move 跨 50px 会直接越线,掩盖竞争。
    static const double _slop = 8.0;
-@@ -79,8 +79,13 @@ class DrawerDragRecognizer extends OneSequenceGestureRecognizer {
+@@ -79,14 +92,24 @@ class DrawerDragRecognizer extends OneSequenceGestureRecognizer {
    double get openingSign => 1;
  
    /// 关着时,朝拉开方向滑了 [distance] 是否够表态(已过 [_slop])。
@@ -40,12 +62,31 @@ index d3477d6..614a2ac 100644
 +  /// 有横向内容时内容先赢;没有横向内容时,拖过两倍 slop 抽屉照常拉开。
    @protected
 -  bool opensAfter(double distance, PointerDeviceKind kind) => true;
-+  bool opensAfter(double distance, PointerDeviceKind kind) =>
-+      distance > 2 * computeHitSlop(kind, gestureSettings);
++  bool opensAfter(double distance, PointerDeviceKind kind) {
++    if (distance <= 2 * computeHitSlop(kind, gestureSettings)) return false;
++    final start = _startX;
++    if (start == null) return false;
++    return openingSign > 0 ? start <= edgeWidth : start >= screenWidth - edgeWidth;
++  }
  
    /// 手势结束([PointerUpEvent] 或 [PointerCancelEvent])时交给 [onEnd] 的速度。
    @protected
-@@ -173,12 +178,11 @@ class DrawerDragRecognizer extends OneSequenceGestureRecognizer {
+   double endVelocity(PointerEvent event) => _velocity?.getVelocity().pixelsPerSecond.dx ?? 0;
+ 
+   Offset _accum = Offset.zero;
++  double? _startX;
+   bool _accepted = false;
+   VelocityTracker? _velocity;
+ 
+@@ -96,6 +119,7 @@ class DrawerDragRecognizer extends OneSequenceGestureRecognizer {
+   @override
+   void addAllowedPointer(PointerDownEvent event) {
+     _accum = Offset.zero;
++    _startX = event.position.dx;
+     _accepted = false;
+     _velocity = VelocityTracker.withKind(event.kind);
+     startTrackingPointer(event.pointer, event.transform);
+@@ -173,12 +197,11 @@ class DrawerDragRecognizer extends OneSequenceGestureRecognizer {
  /// 右侧快捷入口面板的拖动:镜像抽屉,**向左**拉开、向右推回,同一根手指全程
  /// 归它,竖向让位和「绝不在 pointer down 表态」都一样。
  ///
@@ -61,7 +102,7 @@ index d3477d6..614a2ac 100644
  ///
  /// 系统把手指收走时(边缘返回手势)没有「甩」这回事:只看拉到了哪儿,否则向左
  /// 的速度会把面板甩开。
-@@ -194,9 +198,6 @@ class QuickPanelDragRecognizer extends DrawerDragRecognizer {
+@@ -194,9 +217,6 @@ class QuickPanelDragRecognizer extends DrawerDragRecognizer {
    @override
    double get openingSign => -1;
  
@@ -72,7 +113,7 @@ index d3477d6..614a2ac 100644
    double endVelocity(PointerEvent event) => event is PointerCancelEvent ? 0 : super.endVelocity(event);
  
 diff --git a/app/lib/ui/shell/home_shell.dart b/app/lib/ui/shell/home_shell.dart
-index c805836..c833333 100644
+index c805836..9e452a0 100644
 --- a/app/lib/ui/shell/home_shell.dart
 +++ b/app/lib/ui/shell/home_shell.dart
 @@ -255,6 +255,13 @@ class _HomeShellState extends ConsumerState<HomeShell> with TickerProviderStateM
@@ -89,3 +130,19 @@ index c805836..c833333 100644
    Map<Type, GestureRecognizerFactory> get _drawerGestures {
      final settings = MediaQuery.maybeGestureSettingsOf(context);
      return {
+@@ -264,6 +271,7 @@ class _HomeShellState extends ConsumerState<HomeShell> with TickerProviderStateM
+           onStart: () => _onDragStart(_drawer),
+           onDelta: (dx) => _onDragDelta(_drawer, _drawerWidth(context), dx),
+           onEnd: (velocity) => _onDragEnd(_drawer, _drawerWidth(context), velocity),
++          screenWidth: MediaQuery.sizeOf(context).width,
+           debugOwner: this,
+         ),
+         (recognizer) => recognizer.gestureSettings = settings,
+@@ -281,6 +289,7 @@ class _HomeShellState extends ConsumerState<HomeShell> with TickerProviderStateM
+           onStart: () => _onDragStart(_quickPanel),
+           onDelta: (dx) => _onDragDelta(_quickPanel, _quickPanelWidth(context), -dx),
+           onEnd: (velocity) => _onDragEnd(_quickPanel, _quickPanelWidth(context), -velocity),
++          screenWidth: MediaQuery.sizeOf(context).width,
+           debugOwner: this,
+         ),
+         (recognizer) => recognizer.gestureSettings = settings,
