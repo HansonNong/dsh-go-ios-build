@@ -1,5 +1,5 @@
 diff --git a/app/lib/ui/shell/drawer_drag.dart b/app/lib/ui/shell/drawer_drag.dart
-index d3477d6..9312fa0 100644
+index d3477d6..614a2ac 100644
 --- a/app/lib/ui/shell/drawer_drag.dart
 +++ b/app/lib/ui/shell/drawer_drag.dart
 @@ -23,9 +23,10 @@ import 'package:flutter/widgets.dart';
@@ -35,13 +35,13 @@ index d3477d6..9312fa0 100644
  
    /// 关着时,朝拉开方向滑了 [distance] 是否够表态(已过 [_slop])。
 +  ///
-+  /// 必须**严格超过**设备的 touch slop,与右侧快捷面板同一个判定。内层横向
-+  /// `Scrollable`(表格、代码块、图表)用同样的阈值、且事件先到它手里,所以手指
-+  /// 下有横向内容时它先 accept,抽屉随后被 reject —— 内容的横向滑动不会被抽屉
-+  /// 抢走。没有横向内容时,过 slop 后抽屉照常拉开。
++  /// 必须**严格超过两倍**设备的 touch slop(内层横向 `Scrollable` 在 1 倍处就会
++  /// accept,留下确定的余量,避免 iOS 上双方同帧 accept 时平局由抽屉抢到)。
++  /// 有横向内容时内容先赢;没有横向内容时,拖过两倍 slop 抽屉照常拉开。
    @protected
 -  bool opensAfter(double distance, PointerDeviceKind kind) => true;
-+  bool opensAfter(double distance, PointerDeviceKind kind) => distance > computeHitSlop(kind, gestureSettings);
++  bool opensAfter(double distance, PointerDeviceKind kind) =>
++      distance > 2 * computeHitSlop(kind, gestureSettings);
  
    /// 手势结束([PointerUpEvent] 或 [PointerCancelEvent])时交给 [onEnd] 的速度。
    @protected
