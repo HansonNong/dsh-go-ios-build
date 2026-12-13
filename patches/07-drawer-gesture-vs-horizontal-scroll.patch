@@ -1,5 +1,5 @@
 diff --git a/app/lib/ui/shell/drawer_drag.dart b/app/lib/ui/shell/drawer_drag.dart
-index d3477d6..b95627b 100644
+index d3477d6..e931cfa 100644
 --- a/app/lib/ui/shell/drawer_drag.dart
 +++ b/app/lib/ui/shell/drawer_drag.dart
 @@ -23,9 +23,10 @@ import 'package:flutter/widgets.dart';
@@ -21,7 +21,7 @@ index d3477d6..b95627b 100644
      required this.onDelta,
      required this.onEnd,
 +    required this.screenWidth,
-+    this.edgeWidth = 28,
++    this.edgeWidth = 10,
      super.debugOwner,
    });
  
@@ -52,7 +52,7 @@ index d3477d6..b95627b 100644
    ///
    /// 回归要按真机节奏分小步移动:一个 move 跨 50px 会直接越线,掩盖竞争。
    static const double _slop = 8.0;
-@@ -79,14 +92,24 @@ class DrawerDragRecognizer extends OneSequenceGestureRecognizer {
+@@ -79,14 +92,25 @@ class DrawerDragRecognizer extends OneSequenceGestureRecognizer {
    double get openingSign => 1;
  
    /// 关着时,朝拉开方向滑了 [distance] 是否够表态(已过 [_slop])。
@@ -64,6 +64,7 @@ index d3477d6..b95627b 100644
 -  bool opensAfter(double distance, PointerDeviceKind kind) => true;
 +  bool opensAfter(double distance, PointerDeviceKind kind) {
 +    if (distance <= 2 * computeHitSlop(kind, gestureSettings)) return false;
++    if (_accum.dx.abs() < 1.5 * _accum.dy.abs()) return false;
 +    final start = _startX;
 +    if (start == null) return false;
 +    return openingSign > 0 ? start <= edgeWidth : start >= screenWidth - edgeWidth;
@@ -78,7 +79,7 @@ index d3477d6..b95627b 100644
    bool _accepted = false;
    VelocityTracker? _velocity;
  
-@@ -96,6 +119,7 @@ class DrawerDragRecognizer extends OneSequenceGestureRecognizer {
+@@ -96,6 +120,7 @@ class DrawerDragRecognizer extends OneSequenceGestureRecognizer {
    @override
    void addAllowedPointer(PointerDownEvent event) {
      _accum = Offset.zero;
@@ -86,7 +87,7 @@ index d3477d6..b95627b 100644
      _accepted = false;
      _velocity = VelocityTracker.withKind(event.kind);
      startTrackingPointer(event.pointer, event.transform);
-@@ -173,12 +197,11 @@ class DrawerDragRecognizer extends OneSequenceGestureRecognizer {
+@@ -173,12 +198,11 @@ class DrawerDragRecognizer extends OneSequenceGestureRecognizer {
  /// 右侧快捷入口面板的拖动:镜像抽屉,**向左**拉开、向右推回,同一根手指全程
  /// 归它,竖向让位和「绝不在 pointer down 表态」都一样。
  ///
@@ -102,7 +103,7 @@ index d3477d6..b95627b 100644
  ///
  /// 系统把手指收走时(边缘返回手势)没有「甩」这回事:只看拉到了哪儿,否则向左
  /// 的速度会把面板甩开。
-@@ -194,9 +217,6 @@ class QuickPanelDragRecognizer extends DrawerDragRecognizer {
+@@ -194,9 +218,6 @@ class QuickPanelDragRecognizer extends DrawerDragRecognizer {
    @override
    double get openingSign => -1;
  
