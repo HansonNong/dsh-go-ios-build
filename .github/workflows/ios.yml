@@ -1,0 +1,79 @@
+name: iOS unsigned IPA
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: macos-26
+    timeout-minutes: 120
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
+      FLUTTER_VERSION: 3.47.7
+      FLUTTER_SHA256: dd9da574c3168460550117eb0e8dd0313ae934fabf64a82a6d557fff5fd1422e
+    steps:
+      - uses: actions/checkout@v4
+      - name: Show toolchain
+        run: |
+          sw_vers
+          xcodebuild -version
+      - name: Restore Flutter SDK
+        id: flutter-sdk
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/flutter-ios-sdk
+          key: ${{ runner.os }}-${{ runner.arch }}-flutter-${{ env.FLUTTER_VERSION }}-${{ env.FLUTTER_SHA256 }}
+      - name: Install Flutter SDK
+        if: steps.flutter-sdk.outputs.cache-hit != 'true'
+        run: |
+          archive="flutter_macos_arm64_${FLUTTER_VERSION}-stable.zip"
+          curl -fsSL -o "$RUNNER_TEMP/$archive" "https://storage.googleapis.com/flutter_infra_release/releases/stable/macos/$archive"
+          echo "$FLUTTER_SHA256  $RUNNER_TEMP/$archive" | shasum -a 256 -c -
+          unzip -q "$RUNNER_TEMP/$archive" -d ~/
+          mv ~/flutter ~/flutter-ios-sdk
+      - name: Add Flutter to PATH
+        run: echo "$HOME/flutter-ios-sdk/bin" >> "$GITHUB_PATH"
+      - name: Fetch v1.8.2 and apply patches
+        run: |
+          curl -fL -o "$RUNNER_TEMP/src.tar.gz" https://codeload.github.com/ccch1mneyyy/dsh-Go/tar.gz/refs/tags/v1.8.2
+          echo "117928E71CFABCF87F01DDD2FF68C12F9034643F02EAA8A727CCB97260B5F9A1  $RUNNER_TEMP/src.tar.gz" | shasum -a 256 -c -
+          mkdir -p src && tar -xzf "$RUNNER_TEMP/src.tar.gz" -C src --strip-components=1
+          cd src
+          for p in "$GITHUB_WORKSPACE"/patches/*.patch; do echo "applying $p"; git apply -p1 "$p"; done
+      - name: Build standard unsigned IPA
+        run: |
+          cd src
+          python3 app/tool/l10n_merge.py --no-gen
+          cd app
+          flutter --version
+          flutter pub get
+          flutter gen-l10n
+          flutter build ios --release --no-codesign --build-name 1.8.2 --build-number 12080100 --dart-define=DSH_APP_VERSION=1.8.2+12080100
+          cd build/ios/iphoneos
+          mkdir -p Payload && cp -R Runner.app Payload/
+          zip -qry "$GITHUB_WORKSPACE/dsh-go-1.8.2-ios-unsigned.ipa" Payload
+      - name: Empty entitlements for freesign variant
+        run: |
+          cd src
+          python3 "$GITHUB_WORKSPACE/scripts/empty-entitlements.py"
+      - name: Build freesign unsigned IPA
+        run: |
+          cd src/app
+          flutter clean
+          flutter pub get
+          flutter gen-l10n
+          flutter build ios --release --no-codesign --build-name 1.8.2 --build-number 12080100 --dart-define=DSH_APP_VERSION=1.8.2+12080100
+          cd build/ios/iphoneos
+          mkdir -p Payload && cp -R Runner.app Payload/
+          rm -rf Payload/Runner.app/PlugIns
+          zip -qry "$GITHUB_WORKSPACE/dsh-go-1.8.2-freesign-unsigned.ipa" Payload
+          ls -lh "$GITHUB_WORKSPACE"/*.ipa
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ios-unsigned-ipas
+          path: |
+            dsh-go-1.8.2-ios-unsigned.ipa
+            dsh-go-1.8.2-freesign-unsigned.ipa
+          if-no-files-found: error

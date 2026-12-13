@@ -1,0 +1,43 @@
+diff --git a/packages/dsh_client/lib/src/transcript.dart b/packages/dsh_client/lib/src/transcript.dart
+index f4ece44..f39719e 100644
+--- a/packages/dsh_client/lib/src/transcript.dart
++++ b/packages/dsh_client/lib/src/transcript.dart
+@@ -328,6 +328,38 @@ class ChatTranscript {
+     }
+   }
+ 
++  /// Drops everything loaded for a Host. Called when the same session id may
++  /// now belong to another Host or account: the retained conversation must not
++  /// paint under the wrong computer.
++  void reset() {
++    _log.clear();
++    _drafts.clear();
++    _approvals.clear();
++    _questions.clear();
++    _inbox = const {'next-turn': [], 'next-step': []};
++    _durable = null;
++    _items = null;
++    _durableFold = null;
++    _durableTail.clear();
++    _derivedRunning = null;
++    _traces = null;
++    _previousTraces = const [];
++    _completedTracePrefix = null;
++    _completedTraceNextSeq = null;
++    _logEpoch++;
++    _pendingApprovalsView = null;
++    _pendingQuestionsView = null;
++    _todos = null;
++    _goal = null;
++    _runningOverride = null;
++    projections = SessionProjections.empty;
++    header = null;
++    _title = null;
++    cursor = -1;
++    hasMoreHistory = false;
++    connectionState = null;
++  }
++
+   List<ChatItem> get items {
+     final durable = _durable ??= _build();
+     if (_drafts.isEmpty) return durable;
