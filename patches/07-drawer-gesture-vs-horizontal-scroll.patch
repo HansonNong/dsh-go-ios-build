@@ -1,3 +1,61 @@
+diff --git a/app/lib/ui/chat/dsh_ui/dsh_ui_blocks.dart b/app/lib/ui/chat/dsh_ui/dsh_ui_blocks.dart
+index 02ad081..4435119 100644
+--- a/app/lib/ui/chat/dsh_ui/dsh_ui_blocks.dart
++++ b/app/lib/ui/chat/dsh_ui/dsh_ui_blocks.dart
+@@ -517,26 +517,35 @@ class DshUiTableBlock extends StatelessWidget {
+         c: const MinColumnWidth(IntrinsicColumnWidth(flex: 1), FixedColumnWidth(maxColumn)),
+     };
+     return LayoutBuilder(
+-      builder: (context, box) => SingleChildScrollView(
+-        scrollDirection: Axis.horizontal,
+-        child: ConstrainedBox(
+-          constraints: BoxConstraints(minWidth: box.maxWidth),
+-          child: Table(
+-            columnWidths: widths,
+-            defaultVerticalAlignment: TableCellVerticalAlignment.top,
+-            children: [
+-              TableRow(
+-                decoration: BoxDecoration(
+-                  border: Border(bottom: BorderSide(color: colors.outlineVariant, width: 0.5)),
+-                ),
+-                children: [for (var c = 0; c <= last; c++) cell(c, node.columns[c].label, head, header: true)],
++      builder: (context, box) {
++        // iOS: wrap columns instead of horizontal scrolling, so the table does
++        // not compete with swipe-to-open drawer/panel gestures.
++        final wrap = Theme.of(context).platform == TargetPlatform.iOS;
++        final table = Table(
++          columnWidths: wrap
++              ? <int, TableColumnWidth>{for (var c = 0; c <= last; c++) c: const FlexColumnWidth()}
++              : widths,
++          defaultVerticalAlignment: TableCellVerticalAlignment.top,
++          children: [
++            TableRow(
++              decoration: BoxDecoration(
++                border: Border(bottom: BorderSide(color: colors.outlineVariant, width: 0.5)),
+               ),
+-              for (final row in node.rows)
+-                TableRow(children: [for (var c = 0; c <= last; c++) cell(c, row[c], body, header: false)]),
+-            ],
++              children: [for (var c = 0; c <= last; c++) cell(c, node.columns[c].label, head, header: true)],
++            ),
++            for (final row in node.rows)
++              TableRow(children: [for (var c = 0; c <= last; c++) cell(c, row[c], body, header: false)]),
++          ],
++        );
++        if (wrap) return table;
++        return SingleChildScrollView(
++          scrollDirection: Axis.horizontal,
++          child: ConstrainedBox(
++            constraints: BoxConstraints(minWidth: box.maxWidth),
++            child: table,
+           ),
+-        ),
+-      ),
++        );
++      },
+     );
+   }
+ }
 diff --git a/app/lib/ui/chat/render/code_block.dart b/app/lib/ui/chat/render/code_block.dart
 index 8577f64..951e8b5 100644
 --- a/app/lib/ui/chat/render/code_block.dart
