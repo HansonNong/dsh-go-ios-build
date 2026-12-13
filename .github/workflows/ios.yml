@@ -1,4 +1,4 @@
-name: iOS unsigned IPA
+﻿name: iOS unsigned IPA
 on:
   workflow_dispatch:
   push:
@@ -50,7 +50,7 @@ jobs:
           flutter --version
           flutter pub get
           flutter gen-l10n
-          flutter build ios --release --no-codesign --build-name 1.8.2 --build-number 12080100 --dart-define=DSH_APP_VERSION=1.8.2+12080100
+          flutter build ios --release --no-codesign --build-name 1.8.2 --build-number 12080200 --dart-define=DSH_APP_VERSION=1.8.2+12080200
           cd build/ios/iphoneos
           mkdir -p Payload && cp -R Runner.app Payload/
           zip -qry "$GITHUB_WORKSPACE/dsh-go-1.8.2-ios-unsigned.ipa" Payload
@@ -64,7 +64,7 @@ jobs:
           flutter clean
           flutter pub get
           flutter gen-l10n
-          flutter build ios --release --no-codesign --build-name 1.8.2 --build-number 12080100 --dart-define=DSH_APP_VERSION=1.8.2+12080100
+          flutter build ios --release --no-codesign --build-name 1.8.2 --build-number 12080200 --dart-define=DSH_APP_VERSION=1.8.2+12080200
           cd build/ios/iphoneos
           mkdir -p Payload && cp -R Runner.app Payload/
           rm -rf Payload/Runner.app/PlugIns
@@ -77,3 +77,4 @@ jobs:
             dsh-go-1.8.2-ios-unsigned.ipa
             dsh-go-1.8.2-freesign-unsigned.ipa
           if-no-files-found: error
+
