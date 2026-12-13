@@ -42,25 +42,15 @@ jobs:
           mkdir -p src && tar -xzf "$RUNNER_TEMP/src.tar.gz" -C src --strip-components=1
           cd src
           for p in "$GITHUB_WORKSPACE"/patches/*.patch; do echo "applying $p"; git apply -p1 "$p"; done
-      - name: Build standard unsigned IPA
-        run: |
-          cd src
-          python3 app/tool/l10n_merge.py --no-gen
-          cd app
-          flutter --version
-          flutter pub get
-          flutter gen-l10n
-          flutter build ios --release --no-codesign --build-name 1.8.2 --build-number 12080500 --dart-define=DSH_APP_VERSION=1.8.2+12080500
-          cd build/ios/iphoneos
-          mkdir -p Payload && cp -R Runner.app Payload/
-          zip -qry "$GITHUB_WORKSPACE/dsh-go-1.8.2-ios-unsigned.ipa" Payload
       - name: Empty entitlements for freesign variant
         run: |
           cd src
           python3 "$GITHUB_WORKSPACE/scripts/empty-entitlements.py"
       - name: Build freesign unsigned IPA
         run: |
-          cd src/app
+          cd src
+          python3 app/tool/l10n_merge.py --no-gen
+          cd app
           flutter clean
           flutter pub get
           flutter gen-l10n
@@ -73,9 +63,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: ios-unsigned-ipas
-          path: |
-            dsh-go-1.8.2-ios-unsigned.ipa
-            dsh-go-1.8.2-freesign-unsigned.ipa
+          path: dsh-go-1.8.2-freesign-unsigned.ipa
           if-no-files-found: error
 
 
