@@ -1,0 +1,13 @@
+diff --git a/app/pubspec.yaml b/app/pubspec.yaml
+index 8a5c900..cae8377 100644
+--- a/app/pubspec.yaml
++++ b/app/pubspec.yaml
+@@ -249,3 +249,8 @@ flutter:
+   #
+   # For details regarding fonts from package dependencies,
+   # see https://flutter.dev/to/font-from-package
++
++dependency_overrides:
++  # Official 1.9.2 resolves gpt_markdown 1.4.0; 1.4.1 changes the table scroll
++  # gesture handling.
++  gpt_markdown: 1.4.0
