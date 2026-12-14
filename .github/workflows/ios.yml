@@ -1,8 +1,6 @@
-﻿name: iOS unsigned IPA
+name: iOS unsigned IPA (1.9.2 19200300)
 on:
   workflow_dispatch:
-  push:
-    branches: [main]
 permissions:
   contents: read
 jobs:
@@ -35,40 +33,168 @@ jobs:
           mv ~/flutter ~/flutter-ios-sdk
       - name: Add Flutter to PATH
         run: echo "$HOME/flutter-ios-sdk/bin" >> "$GITHUB_PATH"
-      - name: Fetch v1.9.2 and apply patches
+      - name: Fetch v1.9.2 and apply patches (fail-closed)
         run: |
+          set -euo pipefail
+          cd "$GITHUB_WORKSPACE"
+          # Hash checks below compare raw worktree bytes with patch index blobs, so
+          # pin the eol conversion that the runner default might otherwise change.
+          git config --local core.autocrlf false
+          git config --local core.eol lf
           curl -fL -o "$RUNNER_TEMP/src.tar.gz" https://codeload.github.com/ccch1mneyyy/dsh-Go/tar.gz/refs/tags/v1.9.2
           echo "D3160074B9C826BD0539123D7CDEAAE728E2806F77D3F0ECF882C8458EF259C5  $RUNNER_TEMP/src.tar.gz" | shasum -a 256 -c -
+          rm -rf src
           mkdir -p src && tar -xzf "$RUNNER_TEMP/src.tar.gz" -C src --strip-components=1
-          cd src
-          for p in "$GITHUB_WORKSPACE"/patches/*.patch; do echo "applying $p"; git apply -p1 "$p"; done
+          test -f src/app/pubspec.yaml
+
+          # Apply from the checkout root with --directory=src. Running git apply
+          # inside src/ makes git resolve the patch against the wrong root and
+          # silently skip files. 05/06 are gone; 08 (drawer button only) is
+          # deliberately not part of this build.
+          PATCH_NAMES=(
+            01-reconnect-link-status
+            02-reconnect-relay-kick
+            03-reconnect-ssh-kick
+            04-reconnect-background-keepalive
+            07-drawer-gesture-vs-horizontal-scroll
+            09-pin-gpt-markdown-1.4.0
+          )
+          # Exact post-patch git blob of every file this build is verified
+          # against. A skipped or mismatched patch fails here, before the build.
+          EXPECTED=(
+            "app/lib/remote/link_status.dart 72e392822f96e34e406890df5492e8ce8dc41582"
+            "app/lib/remote/relay/relay_backend.dart b141fef273057390e2c176e7ebb352350f09f21a"
+            "app/lib/remote/ssh/ssh_link.dart be6eb3ef5ed1199e818555853dff357394dbe526"
+            "app/lib/remote/remote_background.dart 3371e9f7e3842fcc885e555e1fd63584ddc08649"
+            "app/lib/ui/shell/drawer_drag.dart f297d0c03c553297485377c1ce12f035ca379c32"
+            "app/pubspec.yaml cae8377ff20bf087d84dad99d5c3d80bd8c49638"
+          )
+          touched="$RUNNER_TEMP/patched-targets.txt"
+          fingerprints="$RUNNER_TEMP/patched-fingerprints.txt"
+          : > "$touched"
+          : > "$fingerprints"
+
+          for name in "${PATCH_NAMES[@]}"; do
+            f="patches/${name}.patch"
+            if [ ! -f "$f" ]; then
+              echo "::error::missing allowlisted patch $f"
+              exit 1
+            fi
+            echo "== applying $f (sha256 $(shasum -a 256 "$f" | awk '{print $1}'))"
+            git apply --numstat "$f" > "$RUNNER_TEMP/numstat.txt"
+            if [ ! -s "$RUNNER_TEMP/numstat.txt" ]; then
+              echo "::error::$f announces no file changes"
+              exit 1
+            fi
+            : > "$RUNNER_TEMP/pre.txt"
+            while IFS=$'\t' read -r added removed target; do
+              [ -n "${target:-}" ] || continue
+              case "$target" in
+                app/*) ;;
+                *) echo "::error::$f touches unexpected path $target"; exit 1 ;;
+              esac
+              if [ ! -f "src/$target" ]; then
+                echo "::error::$f target src/$target is missing from v1.9.2"
+                exit 1
+              fi
+              if grep -Fxq "$target" "$touched"; then
+                echo "::error::$target is touched by more than one allowlisted patch"
+                exit 1
+              fi
+              echo "$target" >> "$touched"
+              printf '%s\t%s\n' "$target" "$(git hash-object "src/$target")" >> "$RUNNER_TEMP/pre.txt"
+            done < "$RUNNER_TEMP/numstat.txt"
+            if ! git apply --check --directory=src -p1 "$f"; then
+              echo "::error::$f does not apply cleanly with --directory=src"
+              exit 1
+            fi
+            git apply --directory=src -p1 "$f"
+            while IFS=$'\t' read -r target pre; do
+              [ -n "${target:-}" ] || continue
+              post=$(git hash-object "src/$target")
+              if [ "$post" = "$pre" ]; then
+                echo "::error::$f reported $target but the file did not change"
+                exit 1
+              fi
+              blob=$(awk -v want="a/$target" '
+                $1 == "diff" && $2 == "--git" { hit = ($3 == want); next }
+                hit && $1 == "index" { split($2, parts, /\.\./); print parts[2]; exit }
+              ' "$f")
+              if [ -z "$blob" ]; then
+                echo "::error::$f has no index blob for $target"
+                exit 1
+              fi
+              case "$post" in
+                "$blob"*) ;;
+                *) echo "::error::$target content $post does not match patch header blob $blob"; exit 1 ;;
+              esac
+              printf '%s\t%s\t%s\n' "$target" "$pre" "$post" >> "$fingerprints"
+              echo "changed $target $pre -> $post (patch blob $blob)"
+            done < "$RUNNER_TEMP/pre.txt"
+          done
+
+          if [ "$(wc -l < "$touched" | tr -d '[:space:]')" -ne "${#EXPECTED[@]}" ]; then
+            echo "::error::patched target list does not match the expected file count"
+            exit 1
+          fi
+          for row in "${EXPECTED[@]}"; do
+            path="${row%% *}"
+            want="${row##* }"
+            if ! grep -Fxq "$path" "$touched"; then
+              echo "::error::expected file $path was not patched"
+              exit 1
+            fi
+            got=$(git hash-object "src/$path")
+            if [ "$got" != "$want" ]; then
+              echo "::error::$path is $got, expected $want"
+              exit 1
+            fi
+          done
+
+          echo "== patched files ($(wc -l < "$fingerprints" | tr -d ' '))"
+          while IFS=$'\t' read -r target pre post; do
+            echo "$target git=$post sha256=$(shasum -a 256 "src/$target" | awk '{print $1}')"
+          done < "$fingerprints"
+          echo "== all allowlisted patches verified against pinned hashes"
       - name: Empty entitlements for freesign variant
         run: |
           cd src
           python3 "$GITHUB_WORKSPACE/scripts/empty-entitlements.py"
-      - name: Build freesign unsigned IPA
+      - name: Build freesign unsigned IPA 19200300
         run: |
+          set -euo pipefail
           cd src
           python3 app/tool/l10n_merge.py --no-gen
           cd app
+          flutter --version
           flutter clean
           flutter pub get
+          python3 - <<'PY'
+          import re
+          import sys
+
+          lock = open('pubspec.lock', encoding='utf-8').read()
+          block = re.search(r'(?ms)^  gpt_markdown:\n(.*?)(?=\n  \S)', lock)
+          if not block:
+              sys.exit('gpt_markdown is missing from pubspec.lock')
+          version = re.search(r'^    version: "(.*)"$', block.group(1), re.M)
+          if not version:
+              sys.exit('gpt_markdown has no version in pubspec.lock')
+          if version.group(1) != '1.4.0':
+              sys.exit('gpt_markdown resolved to %s, expected 1.4.0' % version.group(1))
+          print('gpt_markdown locked to 1.4.0')
+          PY
           flutter gen-l10n
-          flutter build ios --release --no-codesign --build-name 1.9.2 --build-number 19200200 --dart-define=DSH_APP_VERSION=1.9.2+19200200
+          flutter build ios --release --no-codesign --no-pub --build-name 1.9.2 --build-number 19200300 --dart-define=DSH_APP_VERSION=1.9.2+19200300
+          test -d build/ios/iphoneos/Runner.app
           cd build/ios/iphoneos
           mkdir -p Payload && cp -R Runner.app Payload/
           rm -rf Payload/Runner.app/PlugIns
-          zip -qry "$GITHUB_WORKSPACE/dsh-go-1.9.2-freesign-unsigned.ipa" Payload
+          rm -f "$GITHUB_WORKSPACE"/*.ipa
+          zip -qry "$GITHUB_WORKSPACE/dsh-go-1.9.2-freesign-unsigned-19200300.ipa" Payload
           ls -lh "$GITHUB_WORKSPACE"/*.ipa
       - uses: actions/upload-artifact@v4
         with:
-          name: ios-unsigned-ipas
-          path: dsh-go-1.9.2-freesign-unsigned.ipa
+          name: ios-unsigned-ipa-19200300
+          path: dsh-go-1.9.2-freesign-unsigned-19200300.ipa
           if-no-files-found: error
-
-
-
-
-
-
-
