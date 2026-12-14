@@ -35,10 +35,10 @@ jobs:
           mv ~/flutter ~/flutter-ios-sdk
       - name: Add Flutter to PATH
         run: echo "$HOME/flutter-ios-sdk/bin" >> "$GITHUB_PATH"
-      - name: Fetch v1.8.2 and apply patches
+      - name: Fetch v1.9.2 and apply patches
         run: |
-          curl -fL -o "$RUNNER_TEMP/src.tar.gz" https://codeload.github.com/ccch1mneyyy/dsh-Go/tar.gz/refs/tags/v1.8.2
-          echo "117928E71CFABCF87F01DDD2FF68C12F9034643F02EAA8A727CCB97260B5F9A1  $RUNNER_TEMP/src.tar.gz" | shasum -a 256 -c -
+          curl -fL -o "$RUNNER_TEMP/src.tar.gz" https://codeload.github.com/ccch1mneyyy/dsh-Go/tar.gz/refs/tags/v1.9.2
+          echo "D3160074B9C826BD0539123D7CDEAAE728E2806F77D3F0ECF882C8458EF259C5  $RUNNER_TEMP/src.tar.gz" | shasum -a 256 -c -
           mkdir -p src && tar -xzf "$RUNNER_TEMP/src.tar.gz" -C src --strip-components=1
           cd src
           for p in "$GITHUB_WORKSPACE"/patches/*.patch; do echo "applying $p"; git apply -p1 "$p"; done
@@ -54,16 +54,16 @@ jobs:
           flutter clean
           flutter pub get
           flutter gen-l10n
-          flutter build ios --release --no-codesign --build-name 1.8.2 --build-number 12080700 --dart-define=DSH_APP_VERSION=1.8.2+12080700
+          flutter build ios --release --no-codesign --build-name 1.9.2 --build-number 19200001 --dart-define=DSH_APP_VERSION=1.9.2+19200001
           cd build/ios/iphoneos
           mkdir -p Payload && cp -R Runner.app Payload/
           rm -rf Payload/Runner.app/PlugIns
-          zip -qry "$GITHUB_WORKSPACE/dsh-go-1.8.2-freesign-unsigned.ipa" Payload
+          zip -qry "$GITHUB_WORKSPACE/dsh-go-1.9.2-freesign-unsigned.ipa" Payload
           ls -lh "$GITHUB_WORKSPACE"/*.ipa
       - uses: actions/upload-artifact@v4
         with:
           name: ios-unsigned-ipas
-          path: dsh-go-1.8.2-freesign-unsigned.ipa
+          path: dsh-go-1.9.2-freesign-unsigned.ipa
           if-no-files-found: error
 
 
