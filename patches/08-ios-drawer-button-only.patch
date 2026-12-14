@@ -1,8 +1,34 @@
 diff --git a/app/lib/ui/shell/home_shell.dart b/app/lib/ui/shell/home_shell.dart
-index c805836..fcd0c71 100644
+index c805836..ab0832d 100644
 --- a/app/lib/ui/shell/home_shell.dart
 +++ b/app/lib/ui/shell/home_shell.dart
-@@ -256,6 +256,12 @@ class _HomeShellState extends ConsumerState<HomeShell> with TickerProviderStateM
+@@ -194,19 +194,24 @@ class _HomeShellState extends ConsumerState<HomeShell> with TickerProviderStateM
+     ref.read(currentSessionProvider.notifier).select(sessionId);
+   }
+ 
++  /// iOS: both side panels open from their buttons only; no swipe at all.
++  bool get _sideSwipeOff => Theme.of(context).platform == TargetPlatform.iOS;
++
+   void _onDragStart(AnimationController side) {
++    if (_sideSwipeOff) return;
+     side.stop();
+     FocusManager.instance.primaryFocus?.unfocus();
+   }
+ 
+   /// [opening]: pixels towards fully open.
+   void _onDragDelta(AnimationController side, double width, double opening) {
+-    if (width <= 0) return;
++    if (_sideSwipeOff || width <= 0) return;
+     side.value = (side.value + opening / width).clamp(0.0, 1.0);
+   }
+ 
+   /// [velocity]: pixels a second towards fully open.
+   void _onDragEnd(AnimationController side, double width, double velocity) {
++    if (_sideSwipeOff) return;
+     if (velocity.abs() >= kMinFlingVelocity && width > 0) {
+       final target = velocity > 0 ? 1.0 : 0.0;
+       if (AppMotion.reduced(context)) {
+@@ -256,6 +261,12 @@ class _HomeShellState extends ConsumerState<HomeShell> with TickerProviderStateM
  
    /// The drawer's swipe (right to open, left to push back).
    Map<Type, GestureRecognizerFactory> get _drawerGestures {
@@ -15,3 +41,13 @@ index c805836..fcd0c71 100644
      final settings = MediaQuery.maybeGestureSettingsOf(context);
      return {
        DrawerDragRecognizer: GestureRecognizerFactoryWithHandlers<DrawerDragRecognizer>(
+@@ -273,6 +284,9 @@ class _HomeShellState extends ConsumerState<HomeShell> with TickerProviderStateM
+ 
+   /// The quick panel's swipe (left to open, right to push back).
+   Map<Type, GestureRecognizerFactory> get _quickPanelGestures {
++    if (Theme.of(context).platform == TargetPlatform.iOS) {
++      return <Type, GestureRecognizerFactory>{};
++    }
+     final settings = MediaQuery.maybeGestureSettingsOf(context);
+     return {
+       QuickPanelDragRecognizer: GestureRecognizerFactoryWithHandlers<QuickPanelDragRecognizer>(
