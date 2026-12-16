@@ -62,13 +62,13 @@ jobs:
           # path, pre-patch git blob id (pristine v2.0.0), post-patch git blob id
           # (exactly the seven files verified in the Android 20000001 tree).
           EXPECTED=(
-            "app/lib/remote/relay/relay_backend.dart fff1539a4b20f000cd97df89d06de8e020f0a6e4 fbd6a75e8ca9283e101109c4e1698c102b4472ab"
-            "app/lib/state/chat_state.dart 5a91c169843d73f2efabeeacaa5f843c3476330f d4713bd2a208a8f72a648df115cc1ad259a55bf5"
-            "app/lib/state/connection_state.dart 600d7d38972fe0889ba0efbe7063af82b612aed2 c0c8506c86c663875509d70f31085626072e1439"
-            "app/lib/ui/shell/drawer_drag.dart d3477d6c520aba624c7b74c3de643d40cfc80751 45eadb6b6cc53dd473293bfa1672fd0c4b129e56"
-            "packages/dsh_client/lib/src/session_api.dart 7a7f20365d20c572993076381bab52f002ca6623 6b87391804050837f0e80be77448b4d7c675d3bb"
-            "packages/dsh_remote/lib/src/transport/relay_transport.dart 5acf2ebd57a8dee8f7bdc1db5a0618c13e2f961f 2777845bd968bb25ddde5fa49fd5cfff5a4ffe4b"
-            "app/pubspec.yaml b1c36d837a88d28de209fba63e534c6fc329ae3b 5c1dd4011c71405e5493c3ff0a5ba7aba7d6be49"
+            "app/lib/remote/relay/relay_backend.dart fff1539a4b20f000cd97df89d06de8e020f0a6e4 6d1d086b47b21757e9fb9cb77653348f834c7053"
+            "app/lib/state/chat_state.dart 5a91c169843d73f2efabeeacaa5f843c3476330f 063cde968d0c86461666c691741377b3cddf9e2f"
+            "app/lib/state/connection_state.dart 600d7d38972fe0889ba0efbe7063af82b612aed2 8c9a6ddd23b6bae17250c12ec8d378a47ff5a81a"
+            "app/lib/ui/shell/drawer_drag.dart d3477d6c520aba624c7b74c3de643d40cfc80751 f297d0c03c553297485377c1ce12f035ca379c32"
+            "packages/dsh_client/lib/src/session_api.dart 7a7f20365d20c572993076381bab52f002ca6623 e89be6f0531943b17ead1206dbe843afa1508888"
+            "packages/dsh_remote/lib/src/transport/relay_transport.dart 5acf2ebd57a8dee8f7bdc1db5a0618c13e2f961f 938e83cb738226e3020a280d7bc072b58997e858"
+            "app/pubspec.yaml b1c36d837a88d28de209fba63e534c6fc329ae3b ff5629583e78893b6fffbc40732c5661694a1dd2"
           )
           touched="$RUNNER_TEMP/patched-targets.txt"
           fingerprints="$RUNNER_TEMP/patched-fingerprints.txt"
