@@ -176,9 +176,11 @@ jobs:
           print('gpt_markdown locked to 1.4.0')
           PY
           flutter gen-l10n
-          # v2.0's supported device build entrypoint prepares the optional
-          # CoreDevice/XCTest Rust library and then runs `flutter build ios`.
-          bash ../tooling/ios/build.sh --release --no-codesign --no-pub \
+          # Fast fallback: the CoreDevice/XCTest Rust owner is optional (its
+          # xcconfig is include? in Debug/Release), and this remote-focused
+          # build matches the Android minimal build scope. Skip the three-slice
+          # Rust build for now and call Flutter directly.
+          flutter --no-version-check build ios --release --no-codesign --no-pub \
             --build-name 2.0.0 --build-number 20000001 \
             --dart-define=DSH_APP_VERSION=2.0.0+20000001
           test -d build/ios/iphoneos/Runner.app
