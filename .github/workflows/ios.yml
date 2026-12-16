@@ -1,16 +1,16 @@
-name: iOS unsigned IPA (2.0.0 20000001)
+name: iOS unsigned IPA (2.0.0 20000002)
 on:
   workflow_dispatch:
 permissions:
   contents: read
 jobs:
   build:
-    runs-on: macos-26
+    runs-on: macos-26-intel
     timeout-minutes: 120
     env:
       DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
       FLUTTER_VERSION: 3.47.7
-      FLUTTER_SHA256: dd9da574c3168460550117eb0e8dd0313ae934fabf64a82a6d557fff5fd1422e
+      FLUTTER_SHA256: 17d39b000a5d0681e3f7b61a105a36f6f31dd41ab9073f625fd466f38035f901
     steps:
       - uses: actions/checkout@v4
       - name: Show toolchain
@@ -28,7 +28,7 @@ jobs:
       - name: Install Flutter SDK
         if: steps.flutter-sdk.outputs.cache-hit != 'true'
         run: |
-          archive="flutter_macos_arm64_${FLUTTER_VERSION}-stable.zip"
+          archive="flutter_macos_${FLUTTER_VERSION}-stable.zip"
           curl -fsSL -o "$RUNNER_TEMP/$archive" "https://storage.googleapis.com/flutter_infra_release/releases/stable/macos/$archive"
           echo "$FLUTTER_SHA256  $RUNNER_TEMP/$archive" | shasum -a 256 -c -
           mkdir -p ~/flutter-ios-sdk
@@ -52,15 +52,17 @@ jobs:
           # Apply from the checkout root with --directory=src. Running git apply
           # inside src/ makes git resolve the patch against the wrong root and
           # silently skip files. This is the same production parity as Android
-          # 2.0.0+20000001. The patches were authored against v1.9.2, so their
+          # 2.0.0+20000002. The first two patches were authored against v1.9.2, so their
           # index lines still carry v1.9.2 blob ids; verification below pins the
           # actual v2.0.0 pre- and post-patch blobs instead of trusting headers.
           PATCH_NAMES=(
             12-android-parity-19200004
             09-pin-gpt-markdown-1.4.0
+            14-fix-ios-aot-pet-pending
           )
           # path, pre-patch git blob id (pristine v2.0.0), post-patch git blob id
-          # (exactly the seven files verified in the Android 20000001 tree).
+          # for the production fixes. The eighth is upstream commit 98ae8690
+          # (fix(pets): avoid Dart AOT LICM null dereference in petPendingProvider).
           EXPECTED=(
             "app/lib/remote/relay/relay_backend.dart fff1539a4b20f000cd97df89d06de8e020f0a6e4 6d1d086b47b21757e9fb9cb77653348f834c7053"
             "app/lib/state/chat_state.dart 5a91c169843d73f2efabeeacaa5f843c3476330f 063cde968d0c86461666c691741377b3cddf9e2f"
@@ -69,6 +71,7 @@ jobs:
             "packages/dsh_client/lib/src/session_api.dart 7a7f20365d20c572993076381bab52f002ca6623 e89be6f0531943b17ead1206dbe843afa1508888"
             "packages/dsh_remote/lib/src/transport/relay_transport.dart 5acf2ebd57a8dee8f7bdc1db5a0618c13e2f961f 938e83cb738226e3020a280d7bc072b58997e858"
             "app/pubspec.yaml b1c36d837a88d28de209fba63e534c6fc329ae3b ff5629583e78893b6fffbc40732c5661694a1dd2"
+            "app/lib/pets/pet_signals.dart acbfb4d6162ba27ff1855dae42d33c43e18e3e9d 735219c0d2cead3f0a6767a55732faeab1fc85bb"
           )
           touched="$RUNNER_TEMP/patched-targets.txt"
           fingerprints="$RUNNER_TEMP/patched-fingerprints.txt"
@@ -151,7 +154,7 @@ jobs:
         run: |
           cd src
           python3 "$GITHUB_WORKSPACE/scripts/empty-entitlements.py"
-      - name: Build freesign unsigned IPA 20000001
+      - name: Build freesign unsigned IPA 20000002
         run: |
           set -euo pipefail
           cd src
@@ -176,23 +179,35 @@ jobs:
           print('gpt_markdown locked to 1.4.0')
           PY
           flutter gen-l10n
-          # v2.0's supported device build entrypoint prepares the optional
-          # CoreDevice/XCTest Rust library and then runs `flutter build ios`.
-          bash ../tooling/ios/build.sh --release --no-codesign --no-pub \
-            --build-name 2.0.0 --build-number 20000001 \
-            --dart-define=DSH_APP_VERSION=2.0.0+20000001
+          symbols="$GITHUB_WORKSPACE/dart-symbols"
+          rm -rf "$symbols"
+          mkdir -p "$symbols"
+          # Fast fallback: the CoreDevice/XCTest Rust owner is optional (its
+          # xcconfig is include? in Debug/Release), and this remote-focused
+          # build matches the Android minimal build scope. Skip the three-slice
+          # Rust build for now and call Flutter directly.
+          flutter --no-version-check build ios --release --no-codesign --no-pub \
+            --build-name 2.0.0 --build-number 20000002 \
+            --dart-define=DSH_APP_VERSION=2.0.0+20000002 \
+            --split-debug-info="$symbols"
+          echo "== Dart symbols =="
+          ls -la "$symbols"
+          while IFS= read -r dsym; do cp -R "$dsym" "$symbols/"; done < <(find build/ios -maxdepth 5 -name '*.dSYM' -print)
+          find "$symbols" -maxdepth 2 -print
           test -d build/ios/iphoneos/Runner.app
           cd build/ios/iphoneos
           mkdir -p Payload && cp -R Runner.app Payload/
           rm -rf Payload/Runner.app/PlugIns
           rm -f "$GITHUB_WORKSPACE"/*.ipa
-          ipa="$GITHUB_WORKSPACE/dsh-go-2.0.0-freesign-unsigned-20000001.ipa"
+          ipa="$GITHUB_WORKSPACE/dsh-go-2.0.0-freesign-unsigned-20000002.ipa"
           zip -qry "$ipa" Payload
           ls -lh "$ipa"
           shasum -a 256 "$ipa"
           python3 "$GITHUB_WORKSPACE/scripts/verify-ipa.py" "$ipa"
       - uses: actions/upload-artifact@v4
         with:
-          name: ios-unsigned-ipa-20000001
-          path: dsh-go-2.0.0-freesign-unsigned-20000001.ipa
+          name: ios-unsigned-ipa-20000002
+          path: |
+            dsh-go-2.0.0-freesign-unsigned-20000002.ipa
+            dart-symbols/**
           if-no-files-found: error
