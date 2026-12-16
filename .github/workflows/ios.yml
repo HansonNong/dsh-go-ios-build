@@ -1,4 +1,4 @@
-name: iOS unsigned IPA (1.9.2 19200300)
+name: iOS unsigned IPA (1.9.2 19200004)
 on:
   workflow_dispatch:
 permissions:
@@ -49,24 +49,23 @@ jobs:
 
           # Apply from the checkout root with --directory=src. Running git apply
           # inside src/ makes git resolve the patch against the wrong root and
-          # silently skip files. 05/06 are gone; 08 (drawer button only) is
-          # deliberately not part of this build.
+          # silently skip files. This is the same production parity as Android
+          # 1.9.2+19200004 (idle/probe recovery + 4008 recovery + cold open
+          # window + drawer touch-slop). Pin gpt_markdown to the version Android
+          # resolved from its lockfile.
           PATCH_NAMES=(
-            01-reconnect-link-status
-            02-reconnect-relay-kick
-            03-reconnect-ssh-kick
-            04-reconnect-background-keepalive
-            07-drawer-gesture-vs-horizontal-scroll
+            12-android-parity-19200004
             09-pin-gpt-markdown-1.4.0
           )
           # Exact post-patch git blob of every file this build is verified
           # against. A skipped or mismatched patch fails here, before the build.
           EXPECTED=(
-            "app/lib/remote/link_status.dart 72e392822f96e34e406890df5492e8ce8dc41582"
-            "app/lib/remote/relay/relay_backend.dart b141fef273057390e2c176e7ebb352350f09f21a"
-            "app/lib/remote/ssh/ssh_link.dart be6eb3ef5ed1199e818555853dff357394dbe526"
-            "app/lib/remote/remote_background.dart 3371e9f7e3842fcc885e555e1fd63584ddc08649"
+            "app/lib/remote/relay/relay_backend.dart 6d1d086b47b21757e9fb9cb77653348f834c7053"
+            "app/lib/state/chat_state.dart 90218dca82de90338babb30d6c715222351a6724"
+            "app/lib/state/connection_state.dart c55079bfde87da08d1053621f159a94307b45be3"
             "app/lib/ui/shell/drawer_drag.dart f297d0c03c553297485377c1ce12f035ca379c32"
+            "packages/dsh_client/lib/src/session_api.dart b646f26b4440b75353a163b925007af45a5055c4"
+            "packages/dsh_remote/lib/src/transport/relay_transport.dart 938e83cb738226e3020a280d7bc072b58997e858"
             "app/pubspec.yaml cae8377ff20bf087d84dad99d5c3d80bd8c49638"
           )
           touched="$RUNNER_TEMP/patched-targets.txt"
@@ -91,6 +90,8 @@ jobs:
               [ -n "${target:-}" ] || continue
               case "$target" in
                 app/*) ;;
+                packages/dsh_client/*) ;;
+                packages/dsh_remote/*) ;;
                 *) echo "::error::$f touches unexpected path $target"; exit 1 ;;
               esac
               if [ ! -f "src/$target" ]; then
@@ -160,7 +161,7 @@ jobs:
         run: |
           cd src
           python3 "$GITHUB_WORKSPACE/scripts/empty-entitlements.py"
-      - name: Build freesign unsigned IPA 19200300
+      - name: Build freesign unsigned IPA 19200004
         run: |
           set -euo pipefail
           cd src
@@ -185,16 +186,16 @@ jobs:
           print('gpt_markdown locked to 1.4.0')
           PY
           flutter gen-l10n
-          flutter build ios --release --no-codesign --no-pub --build-name 1.9.2 --build-number 19200300 --dart-define=DSH_APP_VERSION=1.9.2+19200300
+          flutter build ios --release --no-codesign --no-pub --build-name 1.9.2 --build-number 19200004 --dart-define=DSH_APP_VERSION=1.9.2+19200004
           test -d build/ios/iphoneos/Runner.app
           cd build/ios/iphoneos
           mkdir -p Payload && cp -R Runner.app Payload/
           rm -rf Payload/Runner.app/PlugIns
           rm -f "$GITHUB_WORKSPACE"/*.ipa
-          zip -qry "$GITHUB_WORKSPACE/dsh-go-1.9.2-freesign-unsigned-19200300.ipa" Payload
+          zip -qry "$GITHUB_WORKSPACE/dsh-go-1.9.2-freesign-unsigned-19200004.ipa" Payload
           ls -lh "$GITHUB_WORKSPACE"/*.ipa
       - uses: actions/upload-artifact@v4
         with:
-          name: ios-unsigned-ipa-19200300
-          path: dsh-go-1.9.2-freesign-unsigned-19200300.ipa
+          name: ios-unsigned-ipa-19200004
+          path: dsh-go-1.9.2-freesign-unsigned-19200004.ipa
           if-no-files-found: error

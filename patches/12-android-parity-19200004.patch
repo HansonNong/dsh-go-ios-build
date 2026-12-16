@@ -1,0 +1,239 @@
+diff --git a/app/lib/remote/relay/relay_backend.dart b/app/lib/remote/relay/relay_backend.dart
+index fff1539..6d1d086 100644
+--- a/app/lib/remote/relay/relay_backend.dart
++++ b/app/lib/remote/relay/relay_backend.dart
+@@ -226,6 +226,7 @@ class RelayHostLink implements HostLink, NetworkInspectableHostLink {
+     required this.resolveHost,
+     Stream<void>? kicks,
+     Backoff? backoff,
++    this.shouldRecoverIdle,
+   }) : _backoff = backoff ?? Backoff() {
+     _kickSub = kicks?.listen((_) => kick());
+   }
+@@ -235,6 +236,7 @@ class RelayHostLink implements HostLink, NetworkInspectableHostLink {
+ 
+   /// Looks the host up in the account's (refreshed) list.
+   final Future<RelayHost?> Function() resolveHost;
++  final bool Function()? shouldRecoverIdle;
+   final Backoff _backoff;
+ 
+   final _statuses = StreamController<HostLinkStatus>.broadcast(sync: true);
+@@ -248,7 +250,13 @@ class RelayHostLink implements HostLink, NetworkInspectableHostLink {
+   Future<RemoteNetworkStatus?>? _networkInspection;
+   int _networkEpoch = 0;
+ 
++  /// The client whose dead connected probe already started a restart; cleared
++  /// when the carrier reports connected again so a later outage can recover.
++  DshClient? _probeRecoveryClient;
++
+   /// The first client goes out through [open]; later ones through [clients].
++  /// Also says this link has driven a connection, so a kick may dial it
++  /// again after it fell to idle — a status-only watcher never dialed.
+   bool _published = false;
+   int _attempt = 0;
+ 
+@@ -362,6 +370,7 @@ class RelayHostLink implements HostLink, NetworkInspectableHostLink {
+       case RelayConnectionState.handshaking:
+         if (!opened) _emit(_status.withStep(HostLinkStep.login));
+       case RelayConnectionState.connected:
++        _probeRecoveryClient = null;
+         if (opened) _emit(_connected(_client!));
+       case RelayConnectionState.reconnecting:
+         if (opened) {
+@@ -423,9 +432,27 @@ class RelayHostLink implements HostLink, NetworkInspectableHostLink {
+   void kick() {
+     if (_closed) return;
+     if (_status.phase == HostLinkPhase.connected) {
+-      // The tunnel's health check would notice a dead network only later.
++      // The tunnel's health check would notice a dead network only later. A
++      // failed probe must also start a fresh attempt immediately: closing the
++      // session queues a backed-off mux retry, and the status callback may not
++      // have arrived yet when the probe result does.
+       final client = _client;
+-      if (client != null) unawaited(backend.probe(client).then((_) {}, onError: (_) {}));
++      if (client != null) {
++        unawaited(
++          backend.probe(client).then((alive) {
++            if (alive || _closed) return;
++            // A slow probe must not restart a replacement, or dial over a mux
++            // that is already reconnecting.
++            if (!identical(_client, client) || _status.phase != HostLinkPhase.connected) return;
++            if (identical(_probeRecoveryClient, client)) return;
++            _probeRecoveryClient = client;
++            if (!backend.reconnect(client)) {
++              _probeRecoveryClient = null;
++              unawaited(open().then((_) {}, onError: (_) {}));
++            }
++          }, onError: (_) {}),
++        );
++      }
+     } else if (_status.phase == HostLinkPhase.reconnecting) {
+       // Cut the wait short: our retry loop's, the relay client's own, or
+       // connect afresh when that client is gone.
+@@ -439,6 +466,13 @@ class RelayHostLink implements HostLink, NetworkInspectableHostLink {
+       unawaited(open().then((_) {}, onError: (_) {}));
+     } else if (_status.phase == HostLinkPhase.failed && (_status.error?.retryable ?? false)) {
+       retry();
++    } else if (_status.phase == HostLinkPhase.idle) {
++      // The relay client ended the attempt itself (idle), so a network change
++      // or an app resume is the moment to dial again. Only a link an owner
++      // already drove comes back: the status-only watcher the UI builds for a
++      // host row has never opened, and must not dial behind the person's back.
++      if (_opening != null || !_published || shouldRecoverIdle?.call() == false) return;
++      unawaited(open().then((_) {}, onError: (_) {}));
+     }
+   }
+ 
+diff --git a/app/lib/state/chat_state.dart b/app/lib/state/chat_state.dart
+index 21334b3..90218dc 100644
+--- a/app/lib/state/chat_state.dart
++++ b/app/lib/state/chat_state.dart
+@@ -546,6 +546,11 @@ class ChatController extends Notifier<ChatState> {
+   SessionSnapshotEvent? _followSnapshot;
+   bool _synchronized = false;
+   bool _watchEnded = false;
++
++  /// The first follow of this controller. A cold open on a remote Host asks for
++  /// a smaller initial window; reconnects, relistens and resyncs keep the stock
++  /// one, even while the transcript is still empty.
++  bool _firstFollow = true;
+   Completer<bool> _syncReady = Completer<bool>();
+   Future<bool>? _resyncFuture;
+   Object? _resyncOwner;
+@@ -887,6 +892,8 @@ class ChatController extends Notifier<ChatState> {
+     final owner = ref;
+     final listener = _listenOwner = Object();
+     _watchEnded = false;
++    final coldOpen = _firstFollow && !_sameClock;
++    _firstFollow = false;
+     bool current() => owner.mounted && identical(listener, _listenOwner) && identical(client, _client);
+     if (!_syncReady.isCompleted) _syncReady.complete(false);
+     _syncReady = Completer<bool>();
+@@ -903,6 +910,8 @@ class ChatController extends Notifier<ChatState> {
+             assistantStream: !_quiet,
+             includeSyncEvents: true,
+             activate: true,
++            firstFollowMaxMessages: coldOpen ? 120 : null,
++            firstFollowTurnWindow: coldOpen ? const TurnWindow(30, 2) : null,
+             activationAllowed: () {
+               if (!current()) return false;
+               return _activationAllowed;
+diff --git a/app/lib/state/connection_state.dart b/app/lib/state/connection_state.dart
+index 04d52cd..c55079b 100644
+--- a/app/lib/state/connection_state.dart
++++ b/app/lib/state/connection_state.dart
+@@ -234,6 +234,7 @@ final hostLinkProvider = Provider.autoDispose.family<HostLink?, HostRef>((ref, h
+           return null;
+         },
+         kicks: ref.read(networkKicksProvider),
++        shouldRecoverIdle: () => ref.mounted && ref.read(activeHostProvider) == host,
+       );
+       _observeRemoteLink(ref, link, host.kind);
+       final statuses = link.statuses.listen((status) {
+diff --git a/app/lib/ui/shell/drawer_drag.dart b/app/lib/ui/shell/drawer_drag.dart
+index d3477d6..f297d0c 100644
+--- a/app/lib/ui/shell/drawer_drag.dart
++++ b/app/lib/ui/shell/drawer_drag.dart
+@@ -80,7 +80,7 @@ class DrawerDragRecognizer extends OneSequenceGestureRecognizer {
+ 
+   /// 关着时,朝拉开方向滑了 [distance] 是否够表态(已过 [_slop])。
+   @protected
+-  bool opensAfter(double distance, PointerDeviceKind kind) => true;
++  bool opensAfter(double distance, PointerDeviceKind kind) => distance > computeHitSlop(kind, gestureSettings);
+ 
+   /// 手势结束([PointerUpEvent] 或 [PointerCancelEvent])时交给 [onEnd] 的速度。
+   @protected
+@@ -194,9 +194,6 @@ class QuickPanelDragRecognizer extends DrawerDragRecognizer {
+   @override
+   double get openingSign => -1;
+ 
+-  @override
+-  bool opensAfter(double distance, PointerDeviceKind kind) => distance > computeHitSlop(kind, gestureSettings);
+-
+   @override
+   double endVelocity(PointerEvent event) => event is PointerCancelEvent ? 0 : super.endVelocity(event);
+ 
+diff --git a/packages/dsh_client/lib/src/session_api.dart b/packages/dsh_client/lib/src/session_api.dart
+index ed1e195..b646f26 100644
+--- a/packages/dsh_client/lib/src/session_api.dart
++++ b/packages/dsh_client/lib/src/session_api.dart
+@@ -81,6 +81,8 @@ class WatchOptions {
+     this.onActivationChecked,
+     this.turnWindow = const TurnWindow(50, 2),
+     this.maxMessages = 500,
++    this.firstFollowTurnWindow,
++    this.firstFollowMaxMessages,
+     this.includeHostEvents = true,
+     this.includeConnectionEvents = true,
+     this.includeSyncEvents = false,
+@@ -114,6 +116,16 @@ class WatchOptions {
+   /// (`HISTORY_PAGE_OPTIONS`).
+   final int? maxMessages;
+ 
++  /// [turnWindow] for only the first `session/follow` attempt of this watch.
++  /// Later attempts (retries, internal reconnects) keep [turnWindow]. A cold
++  /// open may ask for a smaller first window this way without shrinking the
++  /// baseline every reconnect gets. Null keeps [turnWindow] throughout.
++  final TurnWindow? firstFollowTurnWindow;
++
++  /// [maxMessages] for only the first `session/follow` attempt of this watch.
++  /// See [firstFollowTurnWindow].
++  final int? firstFollowMaxMessages;
++
+   /// Forward this session's approvals, questions, status and errors.
+   final bool includeHostEvents;
+   final bool includeConnectionEvents;
+@@ -1115,6 +1127,7 @@ class _SessionWatch {
+   bool _stopped = false;
+   int _lastSeq = -1;
+   int? _assistantRevision;
++  int _follows = 0;
+   int _failures = 0;
+   int _resyncs = 0;
+   final Random _random = Random();
+@@ -1208,12 +1221,16 @@ class _SessionWatch {
+     }
+   }
+ 
+-  Map<String, Object?> _followRequest() => {
+-    'address': client.sessionAddressOf(sessionId),
+-    if (options.assistantStream) 'assistantStream': true,
+-    if (options.maxMessages != null) 'maxMessages': options.maxMessages,
+-    if (options.turnWindow != null) 'turnWindow': options.turnWindow!.toJson(),
+-  };
++  Map<String, Object?> _followRequest({required bool first}) {
++    final maxMessages = first ? (options.firstFollowMaxMessages ?? options.maxMessages) : options.maxMessages;
++    final turnWindow = first ? (options.firstFollowTurnWindow ?? options.turnWindow) : options.turnWindow;
++    return {
++      'address': client.sessionAddressOf(sessionId),
++      if (options.assistantStream) 'assistantStream': true,
++      if (maxMessages != null) 'maxMessages': maxMessages,
++      if (turnWindow != null) 'turnWindow': turnWindow.toJson(),
++    };
++  }
+ 
+   /// Sleeps [delay]; false when the watch stopped meanwhile.
+   Future<bool> _sleep(Duration delay) async {
+@@ -1295,7 +1312,8 @@ class _SessionWatch {
+       if (_stopped) break;
+       MuxStream? stream;
+       try {
+-        stream = client.mux.open('session/follow', {'request': _followRequest()});
++        final firstAttempt = _follows++ == 0;
++        stream = client.mux.open('session/follow', {'request': _followRequest(first: firstAttempt)});
+         _current = stream;
+         var opened = false;
+         await for (final item in stream.items) {
+diff --git a/packages/dsh_remote/lib/src/transport/relay_transport.dart b/packages/dsh_remote/lib/src/transport/relay_transport.dart
+index 5acf2eb..938e83c 100644
+--- a/packages/dsh_remote/lib/src/transport/relay_transport.dart
++++ b/packages/dsh_remote/lib/src/transport/relay_transport.dart
+@@ -320,7 +320,7 @@ class RelayTransport implements LeaseAwareTransport {
+     // then let the existing carrier establish a new Noise session.
+     if (_lease != null &&
+         !_controlReady &&
+-        (code == 4012 || (code == 4002 && reason == 'recovery authorization rejected'))) {
++        (code == 4008 || code == 4012 || (code == 4002 && reason == 'recovery authorization rejected'))) {
+       _fail(RemoteTransportClosed('RECOVERY_REJECTED', 'Recovery authorization rejected.', closeCode: code));
+       return;
+     }
