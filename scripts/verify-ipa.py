@@ -9,7 +9,7 @@ import struct
 import zipfile
 
 EXPECTED_VERSION = '2.0.0'
-EXPECTED_BUILD = '20000001'
+EXPECTED_BUILD = '20000002'
 EXPECTED_BUNDLE = 'io.github.ccch1mneyyy.dshgo'
 
 

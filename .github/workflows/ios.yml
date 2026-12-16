@@ -1,4 +1,4 @@
-name: iOS unsigned IPA (2.0.0 20000001)
+name: iOS unsigned IPA (2.0.0 20000002)
 on:
   workflow_dispatch:
 permissions:
@@ -52,15 +52,17 @@ jobs:
           # Apply from the checkout root with --directory=src. Running git apply
           # inside src/ makes git resolve the patch against the wrong root and
           # silently skip files. This is the same production parity as Android
-          # 2.0.0+20000001. The patches were authored against v1.9.2, so their
+          # 2.0.0+20000002. The first two patches were authored against v1.9.2, so their
           # index lines still carry v1.9.2 blob ids; verification below pins the
           # actual v2.0.0 pre- and post-patch blobs instead of trusting headers.
           PATCH_NAMES=(
             12-android-parity-19200004
             09-pin-gpt-markdown-1.4.0
+            14-fix-ios-aot-pet-pending
           )
           # path, pre-patch git blob id (pristine v2.0.0), post-patch git blob id
-          # (exactly the seven files verified in the Android 20000001 tree).
+          # for the production fixes. The eighth is upstream commit 98ae8690
+          # (fix(pets): avoid Dart AOT LICM null dereference in petPendingProvider).
           EXPECTED=(
             "app/lib/remote/relay/relay_backend.dart fff1539a4b20f000cd97df89d06de8e020f0a6e4 6d1d086b47b21757e9fb9cb77653348f834c7053"
             "app/lib/state/chat_state.dart 5a91c169843d73f2efabeeacaa5f843c3476330f 063cde968d0c86461666c691741377b3cddf9e2f"
@@ -69,6 +71,7 @@ jobs:
             "packages/dsh_client/lib/src/session_api.dart 7a7f20365d20c572993076381bab52f002ca6623 e89be6f0531943b17ead1206dbe843afa1508888"
             "packages/dsh_remote/lib/src/transport/relay_transport.dart 5acf2ebd57a8dee8f7bdc1db5a0618c13e2f961f 938e83cb738226e3020a280d7bc072b58997e858"
             "app/pubspec.yaml b1c36d837a88d28de209fba63e534c6fc329ae3b ff5629583e78893b6fffbc40732c5661694a1dd2"
+            "app/lib/pets/pet_signals.dart acbfb4d6162ba27ff1855dae42d33c43e18e3e9d 735219c0d2cead3f0a6767a55732faeab1fc85bb"
           )
           touched="$RUNNER_TEMP/patched-targets.txt"
           fingerprints="$RUNNER_TEMP/patched-fingerprints.txt"
@@ -151,7 +154,7 @@ jobs:
         run: |
           cd src
           python3 "$GITHUB_WORKSPACE/scripts/empty-entitlements.py"
-      - name: Build freesign unsigned IPA 20000001
+      - name: Build freesign unsigned IPA 20000002
         run: |
           set -euo pipefail
           cd src
@@ -184,8 +187,8 @@ jobs:
           # build matches the Android minimal build scope. Skip the three-slice
           # Rust build for now and call Flutter directly.
           flutter --no-version-check build ios --release --no-codesign --no-pub \
-            --build-name 2.0.0 --build-number 20000001 \
-            --dart-define=DSH_APP_VERSION=2.0.0+20000001 \
+            --build-name 2.0.0 --build-number 20000002 \
+            --dart-define=DSH_APP_VERSION=2.0.0+20000002 \
             --split-debug-info="$symbols"
           echo "== Dart symbols =="
           ls -la "$symbols"
@@ -196,15 +199,15 @@ jobs:
           mkdir -p Payload && cp -R Runner.app Payload/
           rm -rf Payload/Runner.app/PlugIns
           rm -f "$GITHUB_WORKSPACE"/*.ipa
-          ipa="$GITHUB_WORKSPACE/dsh-go-2.0.0-freesign-unsigned-20000001.ipa"
+          ipa="$GITHUB_WORKSPACE/dsh-go-2.0.0-freesign-unsigned-20000002.ipa"
           zip -qry "$ipa" Payload
           ls -lh "$ipa"
           shasum -a 256 "$ipa"
           python3 "$GITHUB_WORKSPACE/scripts/verify-ipa.py" "$ipa"
       - uses: actions/upload-artifact@v4
         with:
-          name: ios-unsigned-ipa-20000001
+          name: ios-unsigned-ipa-20000002
           path: |
-            dsh-go-2.0.0-freesign-unsigned-20000001.ipa
+            dsh-go-2.0.0-freesign-unsigned-20000002.ipa
             dart-symbols/**
           if-no-files-found: error
