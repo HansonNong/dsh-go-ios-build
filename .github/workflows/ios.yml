@@ -176,11 +176,19 @@ jobs:
           print('gpt_markdown locked to 1.4.0')
           PY
           flutter gen-l10n
-          # v2.0's supported device build entrypoint prepares the optional
-          # CoreDevice/XCTest Rust library and then runs `flutter build ios`.
-          bash ../tooling/ios/build.sh --release --no-codesign --no-pub \
+          symbols="$GITHUB_WORKSPACE/dart-symbols"
+          rm -rf "$symbols"
+          mkdir -p "$symbols"
+          # Arm64 native build of the fast remote-focused variant, with Dart
+          # split debug symbols for symbolizing the device crash.
+          flutter --no-version-check build ios --release --no-codesign --no-pub \
             --build-name 2.0.0 --build-number 20000001 \
-            --dart-define=DSH_APP_VERSION=2.0.0+20000001
+            --dart-define=DSH_APP_VERSION=2.0.0+20000001 \
+            --split-debug-info="$symbols"
+          echo "== Dart symbols =="
+          ls -la "$symbols"
+          while IFS= read -r dsym; do cp -R "$dsym" "$symbols/"; done < <(find build/ios -maxdepth 5 -name '*.dSYM' -print)
+          find "$symbols" -maxdepth 2 -print
           test -d build/ios/iphoneos/Runner.app
           cd build/ios/iphoneos
           mkdir -p Payload && cp -R Runner.app Payload/
@@ -194,5 +202,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: ios-unsigned-ipa-20000001
-          path: dsh-go-2.0.0-freesign-unsigned-20000001.ipa
+          path: |
+            dsh-go-2.0.0-freesign-unsigned-20000001.ipa
+            dart-symbols/**
           if-no-files-found: error
